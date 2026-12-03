@@ -2,6 +2,7 @@ import 'dotenv/config';
 import app from './app.js';
 import { connectDB } from './config/db.js';
 import { connectRedis, disconnectRedis } from './config/redis.js';
+import { ensureTelegramBotWebhook } from './controllers/paymentController.js';
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -17,6 +18,7 @@ async function startServer() {
 
   const server = app.listen(PORT, () => {
     console.log(`[server] quiz-gram API listening on http://localhost:${PORT}`);
+    ensureTelegramBotWebhook();
   });
 
   const shutdown = async () => {

@@ -9,6 +9,10 @@ import {
   validateTelegramWidgetPayload,
 } from '../utils/passwordAuth.js';
 import { serializeUser } from '../controllers/authController.js';
+import {
+  resolvePublicWebAppUrl,
+  buildBotStartWelcomePayload,
+} from '../controllers/paymentController.js';
 import authRoutes from '../routes/authRoutes.js';
 
 test('normalizeEmail and validatePasswordInput enforce clean web credentials', () => {
@@ -105,4 +109,48 @@ test('authRoutes mounts register, login, link-credentials, web-code, and telegra
   assert.ok(paths.includes('/web-code/verify'));
   assert.ok(paths.includes('/telegram/web-session'));
   assert.ok(paths.includes('/telegram/web-session/:sessionToken'));
+});
+
+test('buildBotStartWelcomePayload builds /start message with Open in Telegram (web_app) and Open in Web (url) buttons', () => {
+  const url = resolvePublicWebAppUrl({
+    CLIENT_URL: 'http://localhost:5173, https://quizagram.vercel.app/',
+    CORS_ORIGIN: 'https://*.vercel.app',
+  });
+  assert.equal(url, 'https://quizagram.vercel.app');
+
+  const payload = buildBotStartWelcomePayload({
+    chatId: 112233,
+    firstName: 'Joel',
+    startParam: '',
+    baseWebUrl: url,
+  });
+
+  assert.equal(payload.chat_id, 112233);
+  assert.ok(payload.text.includes('Welcome to Quiz-Gram, Joel!'));
+  const rows = payload.reply_markup.inline_keyboard;
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0][0], {
+    text: '📱 Open in Telegram',
+    web_app: { url: 'https://quizagram.vercel.app' },
+  });
+  assert.deepEqual(rows[1][0], {
+    text: '🌐 Open in Web',
+    url: 'https://quizagram.vercel.app',
+  });
+
+  // Deep-linked mock test parameter forwards ?mock=<id> to both buttons
+  const mockPayload = buildBotStartWelcomePayload({
+    chatId: 112233,
+    firstName: 'Joel',
+    startParam: 'mock_67f123abc',
+    baseWebUrl: url,
+  });
+  assert.equal(
+    mockPayload.reply_markup.inline_keyboard[0][0].web_app.url,
+    'https://quizagram.vercel.app/?mock=67f123abc'
+  );
+  assert.equal(
+    mockPayload.reply_markup.inline_keyboard[1][0].url,
+    'https://quizagram.vercel.app/?mock=67f123abc'
+  );
 });

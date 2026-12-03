@@ -46,6 +46,145 @@ function getBotToken() {
   return (process.env.TELEGRAM_BOT_TOKEN || process.env.BOT_TOKEN || '').trim();
 }
 
+/**
+ * Resolves the public HTTPS frontend URL for Telegram Bot inline buttons
+ * (`Open in Telegram` web_app button + `Open in Web` browser URL button).
+ */
+export function resolvePublicWebAppUrl(envObj = process.env) {
+  const candidates = [
+    envObj.WEB_APP_URL,
+    envObj.PUBLIC_WEB_URL,
+    envObj.CLIENT_URL,
+    envObj.CORS_ORIGIN,
+  ]
+    .filter(Boolean)
+    .flatMap((raw) => String(raw).split(','))
+    .map((u) => u.trim().replace(/\/+$/, ''))
+    .filter((u) => u && !u.includes('*'));
+
+  const httpsUrl = candidates.find((u) => /^https:\/\//i.test(u));
+  if (httpsUrl) return httpsUrl;
+
+  const httpUrl = candidates.find((u) => /^http:\/\//i.test(u));
+  return httpUrl || '';
+}
+
+/**
+ * Builds the Telegram `/start` welcome message and inline keyboard with:
+ * 1. "📱 Open in Telegram" (`web_app` Mini App launcher)
+ * 2. "🌐 Open in Web" (external wide-screen browser URL)
+ */
+export function buildBotStartWelcomePayload({
+  chatId,
+  firstName = 'Aspirant',
+  startParam = '',
+  baseWebUrl = resolvePublicWebAppUrl(),
+}) {
+  const cleanName = String(firstName || 'Aspirant').trim() || 'Aspirant';
+  const cleanParam = String(startParam || '').trim();
+
+  let targetUrl = baseWebUrl;
+  if (targetUrl && cleanParam) {
+    if (cleanParam.startsWith('quiz_') && cleanParam.length > 5) {
+      targetUrl = `${targetUrl}/?quiz=${encodeURIComponent(cleanParam.slice(5))}`;
+    } else if (cleanParam.startsWith('mock_') && cleanParam.length > 5) {
+      targetUrl = `${targetUrl}/?mock=${encodeURIComponent(cleanParam.slice(5))}`;
+    }
+  }
+
+  const text =
+    `👋 Welcome to Quiz-Gram, ${cleanName}!\n\n` +
+    `Practice daily competitive exam quizzes (UPSC, SSC, RRB & State PSC), timed CBT Mock Tests, and Maths & Reasoning puzzles — 100% synced across Telegram & Web.\n\n` +
+    `👇 Choose how you'd like to open Quiz-Gram:`;
+
+  const isHttps = /^https:\/\//i.test(targetUrl);
+  const inlineKeyboard = [];
+
+  if (isHttps) {
+    inlineKeyboard.push([
+      {
+        text: '📱 Open in Telegram',
+        web_app: { url: targetUrl },
+      },
+    ]);
+    inlineKeyboard.push([
+      {
+        text: '🌐 Open in Web',
+        url: targetUrl,
+      },
+    ]);
+  } else if (targetUrl) {
+    inlineKeyboard.push([
+      {
+        text: '🌐 Open in Web',
+        url: targetUrl,
+      },
+    ]);
+  }
+
+  return {
+    chat_id: chatId,
+    text,
+    ...(inlineKeyboard.length > 0
+      ? { reply_markup: { inline_keyboard: inlineKeyboard } }
+      : {}),
+  };
+}
+
+/**
+ * Best-effort startup check: ensures an existing Telegram webhook subscribes to
+ * both `message` (for `/start` welcome buttons, `weblogin_*`, & `successful_payment`)
+ * and `pre_checkout_query` (for Telegram Stars).
+ */
+export async function ensureTelegramBotWebhook() {
+  const botToken = getBotToken();
+  if (!botToken) return;
+
+  try {
+    const info = await callTelegramBotApi('getWebhookInfo', {});
+    const configuredWebhookUrl = (
+      process.env.TELEGRAM_WEBHOOK_URL ||
+      (process.env.PUBLIC_API_URL
+        ? `${process.env.PUBLIC_API_URL.replace(/\/+$/, '')}/api/telegram/webhook`
+        : '')
+    ).trim();
+
+    const activeUrl = configuredWebhookUrl || String(info?.url || '').trim();
+    if (!activeUrl) {
+      console.warn(
+        '[telegram-webhook] Bot has no webhook URL registered yet. Set TELEGRAM_WEBHOOK_URL or call setWebhook to enable /start welcome buttons.'
+      );
+      return;
+    }
+
+    const currentAllowed = Array.isArray(info?.allowed_updates)
+      ? info.allowed_updates
+      : [];
+    // Note: In Telegram Bot API, an empty allowed_updates array means "all default updates"
+    // (which ALREADY includes both `message` and `pre_checkout_query`). We only need to
+    // update if URL changed OR if a non-empty allowlist omitted `message` or `pre_checkout_query`.
+    const needsUrlUpdate = activeUrl !== info?.url;
+    const missingRequiredUpdate =
+      currentAllowed.length > 0 &&
+      (!currentAllowed.includes('message') ||
+        !currentAllowed.includes('pre_checkout_query'));
+
+    if (needsUrlUpdate || missingRequiredUpdate) {
+      const secret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+      await callTelegramBotApi('setWebhook', {
+        url: activeUrl,
+        allowed_updates: ['message', 'pre_checkout_query'],
+        ...(secret ? { secret_token: secret } : {}),
+      });
+      console.log(
+        `[telegram-webhook] Synced webhook (${activeUrl}) for /start welcome, web login & Stars`
+      );
+    }
+  } catch (err) {
+    console.warn('[telegram-webhook] Webhook check skipped:', err.message);
+  }
+}
+
 async function callTelegramBotApi(method, payload) {
   const botToken = getBotToken();
   if (!botToken) {
@@ -426,11 +565,35 @@ export async function handleTelegramWebhook(req, res) {
         const replyText = result.approved
           ? `✅ Signed in to Quiz-Gram Web!\n\nWelcome, ${result.firstName || 'Aspirant'}! Return to your browser window — your account, streaks, and mock tests are synced.`
           : '⚠️ This web login link has expired or was already used. Please click "Continue with Telegram" again in your browser.';
-        callTelegramBotApi('sendMessage', {
+        await callTelegramBotApi('sendMessage', {
           chat_id: chatId,
           text: replyText,
         }).catch(() => {});
       }
+      return res.status(200).json({ ok: true });
+    }
+
+    // 4. Bot `/start` Welcome Message with "Open in Telegram" & "Open in Web" buttons
+    const startMatch = messageText.match(/^\/start(?:@\w+)?(?:\s+(.*))?$/i);
+    if (startMatch && update.message?.from) {
+      const chatId = update.message.chat?.id || update.message.from.id;
+      const startParam = (startMatch[1] || '').trim();
+      const firstName =
+        update.message.from.first_name ||
+        update.message.from.username ||
+        'Aspirant';
+
+      if (chatId && getBotToken()) {
+        const welcomePayload = buildBotStartWelcomePayload({
+          chatId,
+          firstName,
+          startParam,
+        });
+        await callTelegramBotApi('sendMessage', welcomePayload).catch((err) => {
+          console.error('[telegram-webhook] start welcome error:', err.message);
+        });
+      }
+      return res.status(200).json({ ok: true });
     }
 
     return res.status(200).json({ ok: true });

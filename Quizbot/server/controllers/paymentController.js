@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import Contribution from '../models/Contribution.js';
 import User from '../models/User.js';
 import { invalidateLeaderboardCache } from '../utils/cache.js';
+import { approveTelegramWebSessionFromBot } from './authController.js';
 
 export const STAR_TO_INR_RATE = Number(process.env.STAR_TO_INR) || 2;
 
@@ -407,6 +408,29 @@ export async function handleTelegramWebhook(req, res) {
         telegramPaymentChargeId: String(payment.telegram_payment_charge_id || ''),
         senderTelegramId,
       });
+      return res.status(200).json({ ok: true });
+    }
+
+    // 3. 1-Tap Web Login via `/start weblogin_<sessionToken>`
+    const messageText = String(update.message?.text || '').trim();
+    const webLoginMatch = messageText.match(/^\/start\s+weblogin_([a-f0-9]{32})$/i);
+    if (webLoginMatch && update.message?.from?.id) {
+      const sessionToken = webLoginMatch[1];
+      const chatId = update.message.chat?.id || update.message.from.id;
+      const result = await approveTelegramWebSessionFromBot({
+        sessionToken,
+        from: update.message.from,
+      });
+
+      if (chatId && getBotToken()) {
+        const replyText = result.approved
+          ? `✅ Signed in to Quiz-Gram Web!\n\nWelcome, ${result.firstName || 'Aspirant'}! Return to your browser window — your account, streaks, and mock tests are synced.`
+          : '⚠️ This web login link has expired or was already used. Please click "Continue with Telegram" again in your browser.';
+        callTelegramBotApi('sendMessage', {
+          chat_id: chatId,
+          text: replyText,
+        }).catch(() => {});
+      }
     }
 
     return res.status(200).json({ ok: true });

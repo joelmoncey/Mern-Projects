@@ -109,7 +109,8 @@ export default function NotificationsView({
   const flaggedCount = myQuizzes.filter((q) => q.needsCreatorEdit).length;
 
   return (
-    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24">
+    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24 md:px-8 md:pt-7 md:pb-10">
+      <div className="mx-auto max-w-4xl">
       <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-slate-900">
@@ -373,6 +374,7 @@ export default function NotificationsView({
           }}
         />
       )}
+      </div>
     </div>
   );
 }

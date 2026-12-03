@@ -36,6 +36,7 @@ import EditQuizModal from '../components/EditQuizModal.jsx';
 import EditMockTestModal from '../components/EditMockTestModal.jsx';
 import MockTestRunnerModal from '../components/MockTestRunnerModal.jsx';
 import ExamTopicPickerModal from '../components/ExamTopicPickerModal.jsx';
+import WebAccessCard from '../components/WebAccessCard.jsx';
 import QuizCard from '../components/QuizCard.jsx';
 import { MathText, QuizVisualBlock } from '../components/QuizRichContent.jsx';
 import { formatHierarchyPath } from './CreateQuizView.jsx';
@@ -679,8 +680,8 @@ export default function ProfileView({
   if (fullScreenScrollMode && activeTopic) {
     return (
       <div className="relative h-dvh w-full bg-[#F8FAFC]">
-        <header className="fixed inset-x-0 top-0 z-30 mx-auto flex max-w-md items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 shadow-2xs backdrop-blur-md">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 shadow-2xs backdrop-blur-md md:left-64 md:px-8">
+          <div className="mx-auto flex w-full max-w-4xl min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setFullScreenScrollMode(false)}
@@ -715,7 +716,8 @@ export default function ProfileView({
   }
 
   return (
-    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24">
+    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24 md:px-8 md:pt-7 md:pb-10">
+      <div className="mx-auto max-w-5xl">
       {/* Top Bar */}
       <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
         <div className="flex items-center gap-2.5">
@@ -961,6 +963,9 @@ export default function ProfileView({
             </div>
           </div>
 
+          {/* Web Access, 6-Digit Login Code & Password Sync */}
+          {profile.isOwnProfile && <WebAccessCard />}
+
           {/* Buy Me a Chai Support Card (Telegram Stars, 1 Star = ₹2) */}
           {profile.isOwnProfile && onOpenChaiModal && (
             <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-gradient-to-r from-[#FFFBEB] via-[#FFF7ED] to-[#FFFBEB] p-3.5 shadow-2xs">
@@ -1007,7 +1012,7 @@ export default function ProfileView({
                   </span>
                 )}
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                 {creatorMocks.map((mock) => (
                   <div
                     key={mock._id}
@@ -1231,6 +1236,7 @@ export default function ProfileView({
           }}
         />
       )}
+      </div>
     </div>
   );
 }

@@ -256,12 +256,12 @@ export default function BuyMeAChaiModal({ onClose, onSupportConfirmed }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-xs sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Buy Quiz-Gram a Chai"
     >
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-amber-200/80 bg-[#FFFDF9] px-4 pt-4 pb-6 shadow-2xl sm:rounded-3xl sm:border">
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-amber-200/80 bg-[#FFFDF9] px-4 pt-4 pb-6 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:border sm:px-6">
         {/* Warm Chai Header */}
         <div className="mb-3.5 flex items-start justify-between gap-2 border-b border-amber-200/70 pb-3">
           <div className="flex items-center gap-2.5">

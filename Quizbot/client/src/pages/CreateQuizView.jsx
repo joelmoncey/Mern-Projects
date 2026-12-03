@@ -263,8 +263,8 @@ export default function CreateQuizView({ onCreated, onBackToFeed }) {
 
   if (!canCreate) {
     return (
-      <div className="flex h-dvh flex-col justify-center bg-[#F8FAFC] px-5 pb-20">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+      <div className="flex h-dvh flex-col items-center justify-center bg-[#F8FAFC] px-5 pb-20 md:pb-8">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-900">
             <Lock className="h-5 w-5" />
           </div>
@@ -281,12 +281,23 @@ export default function CreateQuizView({ onCreated, onBackToFeed }) {
             leaderboard.
           </p>
 
-          {user?.telegramId && (
+          {(user?.hasTelegramLinked || user?.email) && (
             <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-              Your Telegram ID:{' '}
-              <span className="font-mono font-bold text-slate-900">
-                {user.telegramId}
-              </span>
+              {user?.hasTelegramLinked ? (
+                <>
+                  Your Telegram ID:{' '}
+                  <span className="font-mono font-bold text-slate-900">
+                    {user.telegramId}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Your Account Email:{' '}
+                  <span className="font-mono font-bold text-slate-900">
+                    {user.email}
+                  </span>
+                </>
+              )}
               {user.username ? ` (@${user.username})` : ''}
             </div>
           )}
@@ -530,7 +541,8 @@ export default function CreateQuizView({ onCreated, onBackToFeed }) {
   }
 
   return (
-    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24">
+    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24 md:px-8 md:pt-7 md:pb-10">
+      <div className="mx-auto max-w-4xl">
       <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-slate-900">
@@ -1355,6 +1367,7 @@ EXP: Every row sums to 15. (Also supports TABLE:, SVG:, IMG:)`}
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

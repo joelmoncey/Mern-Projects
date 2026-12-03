@@ -62,12 +62,12 @@ export default function EditQuizModal({ quiz, onClose, onSaved }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-xs sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Edit Quiz"
     >
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl sm:rounded-2xl sm:border">
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl sm:max-w-lg sm:rounded-2xl sm:border sm:px-6">
         <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
           <div>
             <h2 className="text-sm font-bold tracking-tight text-slate-900">

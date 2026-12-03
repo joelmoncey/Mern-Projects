@@ -11,6 +11,19 @@ const userSchema = new Schema(
       index: true,
       trim: true,
     },
+    // Optional email + passwordHash for direct Web App sign-in & Telegram->Web account linking
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      sparse: true,
+      unique: true,
+    },
+    passwordHash: {
+      type: String,
+      default: '',
+      select: false,
+    },
     // Custom creator username chosen inside Quiz-Gram (not taken from Telegram)
     username: {
       type: String,

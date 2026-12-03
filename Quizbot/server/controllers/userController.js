@@ -283,9 +283,9 @@ export async function approveCreatorByIdentifier(req, res, next) {
   try {
     const rawIdentifier = String(req.body?.identifier || '').trim();
     if (!rawIdentifier) {
-      return res
-        .status(400)
-        .json({ error: 'Provide a Telegram @username or numeric Telegram ID' });
+      return res.status(400).json({
+        error: 'Provide a Telegram @username, numeric Telegram ID, or Email',
+      });
     }
 
     const cleaned = rawIdentifier.replace(/^@/, '');
@@ -294,6 +294,7 @@ export async function approveCreatorByIdentifier(req, res, next) {
     const targetUser = await User.findOne({
       $or: [
         { telegramId: cleaned },
+        { email: rawIdentifier.toLowerCase() },
         { username: new RegExp(`^${escaped}$`, 'i') },
         { telegramUsername: new RegExp(`^${escaped}$`, 'i') },
       ],

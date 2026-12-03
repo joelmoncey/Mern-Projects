@@ -236,20 +236,24 @@ export default function QuizCard({
     quiz.visualType && quiz.visualType !== 'none' && quiz.visualData
   );
   const isLongPassage = questionLen > 260;
+  const canUseTwoColOptions =
+    Array.isArray(quiz.options) &&
+    quiz.options.every((opt) => String(opt || '').length <= 85);
   const questionSizeClass =
     questionLen > 320
-      ? 'text-[13px] leading-relaxed font-semibold'
+      ? 'text-[13px] md:text-[14.5px] leading-relaxed font-semibold'
       : questionLen > 210
-        ? 'text-[13.5px] leading-snug font-bold'
+        ? 'text-[13.5px] md:text-[15.5px] leading-snug font-bold'
         : questionLen > 120
-          ? 'text-[14.5px] leading-snug font-bold'
-          : 'text-[16px] leading-snug font-bold';
+          ? 'text-[14.5px] md:text-[16.5px] leading-snug font-bold'
+          : 'text-[16px] md:text-[18px] leading-snug font-bold';
 
   return (
     <section
       ref={cardRef}
-      className="quiz-feed-card relative flex w-full flex-col bg-[#F8FAFC] px-3.5 pt-[84px] pb-[68px]"
+      className="quiz-feed-card relative flex w-full flex-col bg-[#F8FAFC] px-3.5 pt-[84px] pb-[68px] md:px-10 md:pt-[88px] md:pb-6"
     >
+      <div className="relative mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       {/* Toast pill */}
       {toast && (
         <div className="pointer-events-none absolute top-24 left-1/2 z-30 -translate-x-1/2 rounded-full border border-slate-200 bg-slate-900 px-4 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-md">
@@ -317,13 +321,13 @@ export default function QuizCard({
       </div>
 
       {/* Main Question + 4 Option Cards (NO outer scroll trap so vertical swipe snaps cleanly to next question!) */}
-      <div className="flex min-h-0 flex-1 flex-col justify-center pr-12">
-        <div className="flex flex-col gap-2 py-1">
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs">
+      <div className="flex min-h-0 flex-1 flex-col justify-center pr-12 md:pr-14">
+        <div className="flex flex-col gap-2 py-1 md:gap-3">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs md:p-5">
             <div
               className={
                 isLongPassage || hasVisual
-                  ? 'max-h-[30dvh] overflow-y-auto pr-1'
+                  ? 'max-h-[30dvh] overflow-y-auto pr-1 md:max-h-[36dvh]'
                   : ''
               }
             >
@@ -346,7 +350,13 @@ export default function QuizCard({
             )}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div
+            className={
+              canUseTwoColOptions
+                ? 'grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-2.5'
+                : 'flex flex-col gap-2 md:gap-2.5'
+            }
+          >
             {quiz.options.map((option, idx) => {
               const isCorrectOption =
                 isAnswered && idx === attemptResult.correctIndex;
@@ -461,7 +471,7 @@ export default function QuizCard({
       {/* Right-Side Compact Vertical Action Rail */}
       <aside
         aria-label="Quiz actions"
-        className="absolute right-2.5 bottom-20 z-10 flex flex-col items-center gap-2.5"
+        className="absolute right-0 bottom-12 z-10 flex flex-col items-center gap-2.5 md:bottom-14"
       >
         {/* Like Button */}
         <div className="flex flex-col items-center gap-0.5">
@@ -573,18 +583,19 @@ export default function QuizCard({
           </span>
         </div>
       </div>
+      </div>
 
       {/* Flag Wrong Answer Bottom Sheet */}
       {showFlagSheet && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 backdrop-blur-xs sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Flag wrong answer"
         >
           <form
             onSubmit={handleSubmitFlag}
-            className="w-full max-w-md rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl"
+            className="w-full max-w-md rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl sm:rounded-2xl sm:border"
           >
             <div className="mb-3 flex items-center justify-between">
               <div>

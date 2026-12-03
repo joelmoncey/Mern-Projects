@@ -4,18 +4,18 @@ import { getTelegramInitData } from '../lib/telegram.js';
 
 const AuthContext = createContext(null);
 
-const DEV_FALLBACK_USER = {
-  telegramId: '123456789',
-  firstName: 'Dev Aspirant',
-  username: 'dev_aspirant',
-  photoUrl: '',
-};
+const WEB_TOKEN_STORAGE_KEY = 'quiz_gram_web_token_v1';
+const GUIDE_STORAGE_KEY = 'quiz_gram_welcome_guide_v1';
+const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const OFFLINE_MOCK_USER = {
   _id: 'offline-dev-user',
-  telegramId: DEV_FALLBACK_USER.telegramId,
-  firstName: DEV_FALLBACK_USER.firstName,
-  username: DEV_FALLBACK_USER.username,
+  telegramId: '123456789',
+  email: 'dev@quizgram.local',
+  hasPassword: true,
+  hasTelegramLinked: true,
+  firstName: 'Dev Aspirant',
+  username: 'dev_aspirant',
   photoUrl: '',
   role: 'admin',
   canCreateQuiz: true,
@@ -27,8 +27,25 @@ const OFFLINE_MOCK_USER = {
   correctSolved: 19,
 };
 
-const GUIDE_STORAGE_KEY = 'quiz_gram_welcome_guide_v1';
-const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+function readStoredWebToken() {
+  try {
+    return localStorage.getItem(WEB_TOKEN_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredWebToken(nextToken) {
+  try {
+    if (nextToken) {
+      localStorage.setItem(WEB_TOKEN_STORAGE_KEY, nextToken);
+    } else {
+      localStorage.removeItem(WEB_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function checkLocalGuideFallback(userObj) {
   try {
@@ -79,75 +96,121 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authMode, setAuthMode] = useState('loading'); // 'telegram' | 'dev' | 'offline-preview'
+  // 'loading' | 'telegram' | 'web' | 'unauthenticated' | 'offline-preview' | 'error'
+  const [authMode, setAuthMode] = useState('loading');
+  const [isTelegramMiniApp, setIsTelegramMiniApp] = useState(() =>
+    Boolean(getTelegramInitData())
+  );
   const [error, setError] = useState(null);
   const [welcomeGuide, setWelcomeGuide] = useState({
     open: false,
     reason: 'new_user',
   });
 
+  const handleGuideAfterAuth = useCallback((sessionData) => {
+    if (!sessionData?.user) return;
+    if (sessionData.showWelcomeGuide) {
+      persistLocalGuideShown(sessionData.user);
+      setWelcomeGuide({
+        open: true,
+        reason: sessionData.welcomeGuideReason || 'new_user',
+      });
+    } else {
+      const fallback = checkLocalGuideFallback(sessionData.user);
+      if (fallback.open) {
+        persistLocalGuideShown(sessionData.user);
+        setWelcomeGuide(fallback);
+      }
+    }
+  }, []);
+
+  const applyWebSession = useCallback(
+    (sessionData) => {
+      if (!sessionData?.token || !sessionData?.user) return;
+      writeStoredWebToken(sessionData.token);
+      setAuthToken(sessionData.token);
+      setToken(sessionData.token);
+      setUser(sessionData.user);
+      setError(null);
+      setAuthMode('web');
+      handleGuideAfterAuth(sessionData);
+    },
+    [handleGuideAfterAuth]
+  );
+
   const authenticate = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     const initData = getTelegramInitData();
+    const insideTelegram = Boolean(initData);
+    setIsTelegramMiniApp(insideTelegram);
+
+    // 1. Inside Telegram Mini App -> automatic cryptographic initData sign-in
+    if (insideTelegram) {
+      try {
+        const data = await apiRequest('/api/auth/telegram', {
+          method: 'POST',
+          body: { initData },
+        });
+        setAuthToken(data.token);
+        setToken(data.token);
+        setUser(data.user);
+        setAuthMode('telegram');
+        handleGuideAfterAuth(data);
+      } catch (err) {
+        setError(err.message || 'Telegram authentication failed');
+        setAuthMode('error');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. Direct Website -> restore saved web JWT if present, otherwise show AuthScreen
+    const savedWebToken = readStoredWebToken();
+    if (!savedWebToken) {
+      setAuthToken(null);
+      setToken(null);
+      setUser(null);
+      setAuthMode('unauthenticated');
+      setLoading(false);
+      return;
+    }
 
     try {
-      const payload = initData
-        ? { initData }
-        : { devUser: DEV_FALLBACK_USER };
-
-      const data = await apiRequest('/api/auth/telegram', {
-        method: 'POST',
-        body: payload,
-      });
-
-      setAuthToken(data.token);
-      setToken(data.token);
+      setAuthToken(savedWebToken);
+      const data = await apiRequest('/api/auth/me');
+      setToken(savedWebToken);
       setUser(data.user);
-      setAuthMode(initData ? 'telegram' : 'dev');
-
-      if (data.showWelcomeGuide) {
+      setAuthMode('web');
+      const fallback = checkLocalGuideFallback(data.user);
+      if (fallback.open) {
         persistLocalGuideShown(data.user);
-        setWelcomeGuide({
-          open: true,
-          reason: data.welcomeGuideReason || 'new_user',
-        });
-      } else {
-        const fallback = checkLocalGuideFallback(data.user);
-        if (fallback.open) {
-          persistLocalGuideShown(data.user);
-          setWelcomeGuide(fallback);
-        }
+        setWelcomeGuide(fallback);
       }
     } catch (err) {
-      // In local browser preview when MongoDB/API is not running yet,
-      // fall back to a mock admin user so every view can be inspected cleanly.
-      if (!initData) {
+      if (err?.status === 401 || err?.status === 403) {
+        // Token expired or revoked -> return cleanly to sign-in screen
+        writeStoredWebToken(null);
         setAuthToken(null);
         setToken(null);
-        setUser(OFFLINE_MOCK_USER);
-        setAuthMode('offline-preview');
-        setError(err.message || 'API offline — running in local preview mode');
-        const fallback = checkLocalGuideFallback(OFFLINE_MOCK_USER);
-        if (fallback.open) {
-          persistLocalGuideShown(OFFLINE_MOCK_USER);
-          setWelcomeGuide(fallback);
-        }
+        setUser(null);
+        setAuthMode('unauthenticated');
       } else {
-        setError(err.message || 'Telegram authentication failed');
+        setError(err?.message || 'Unable to reach Quiz-Gram server right now.');
         setAuthMode('error');
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [handleGuideAfterAuth]);
 
   useEffect(() => {
     authenticate();
   }, [authenticate]);
 
-  // Auto-recover if the phone regains internet while stuck on an error state
+  // Auto-recover if the device regains internet while stuck on an error state
   useEffect(() => {
     if (authMode !== 'error') return;
     const handleOnline = () => {
@@ -156,6 +219,58 @@ export function AuthProvider({ children }) {
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [authMode, authenticate]);
+
+  const loginWithEmail = useCallback(
+    async ({ email, password }) => {
+      const data = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
+      applyWebSession(data);
+      return data;
+    },
+    [applyWebSession]
+  );
+
+  const registerWithEmail = useCallback(
+    async ({ firstName, email, password }) => {
+      const data = await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: { firstName, email, password },
+      });
+      applyWebSession(data);
+      return data;
+    },
+    [applyWebSession]
+  );
+
+  const loginWithWebCode = useCallback(
+    async (code) => {
+      const data = await apiRequest('/api/auth/web-code/verify', {
+        method: 'POST',
+        body: { code },
+      });
+      applyWebSession(data);
+      return data;
+    },
+    [applyWebSession]
+  );
+
+  const logout = useCallback(() => {
+    writeStoredWebToken(null);
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
+    setError(null);
+    setAuthMode('unauthenticated');
+  }, []);
+
+  const enterOfflinePreview = useCallback(() => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(OFFLINE_MOCK_USER);
+    setAuthMode('offline-preview');
+  }, []);
 
   const updateUserStats = useCallback((userStats) => {
     if (!userStats) return;
@@ -201,9 +316,16 @@ export function AuthProvider({ children }) {
         token,
         loading,
         authMode,
+        isTelegramMiniApp,
         error,
         isOfflinePreview: authMode === 'offline-preview',
         reauthenticate: authenticate,
+        applyWebSession,
+        loginWithEmail,
+        registerWithEmail,
+        loginWithWebCode,
+        logout,
+        enterOfflinePreview,
         updateUserStats,
         updateUserProfile,
         welcomeGuide,

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coffee,
   Edit3,
@@ -133,6 +135,50 @@ export default function FeedView({
   );
   const [editingMockTestId, setEditingMockTestId] = useState(null);
   const [shareToast, setShareToast] = useState('');
+  const feedScrollRef = useRef(null);
+
+  const scrollFeedByCard = useCallback((direction) => {
+    const el = feedScrollRef.current;
+    if (!el) return;
+    el.scrollBy({
+      top: el.clientHeight * direction,
+      behavior: 'smooth',
+    });
+  }, []);
+
+  // Desktop keyboard Up/Down navigation for snap-scroll quiz cards
+  useEffect(() => {
+    if (
+      feedTab === 'mocks' ||
+      showPickerModal ||
+      activeMockTestId ||
+      editingMockTestId
+    ) {
+      return undefined;
+    }
+
+    function handleKeyDown(e) {
+      const activeTag = document.activeElement?.tagName || '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag)) return;
+
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        scrollFeedByCard(1);
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        scrollFeedByCard(-1);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    feedTab,
+    showPickerModal,
+    activeMockTestId,
+    editingMockTestId,
+    scrollFeedByCard,
+  ]);
 
   // Auto-switch to Mocks tab if opened from a shared Telegram Mock Test deep link (?startapp=mock_<id>)
   useEffect(() => {
@@ -564,8 +610,9 @@ export default function FeedView({
 
   return (
     <div className="relative h-dvh w-full bg-[#F8FAFC]">
-      {/* Clean 2-Row Translucent White Top Header (Zero Wrapping, Zero Clipping) */}
-      <header className="fixed inset-x-0 top-0 z-20 mx-auto max-w-md border-b border-slate-200 bg-white/95 px-3.5 pt-2 pb-2 shadow-2xs backdrop-blur-md">
+      {/* Clean 2-Row Translucent White Top Header (Mobile + Wide-Screen Responsive) */}
+      <header className="fixed inset-x-0 top-0 z-20 border-b border-slate-200 bg-white/95 px-3.5 pt-2 pb-2 shadow-2xs backdrop-blur-md md:left-64 md:px-8">
+        <div className="mx-auto max-w-4xl">
         <div className="flex items-center justify-between gap-2">
           <div className="flex shrink-0 items-center gap-3">
             <button
@@ -707,11 +754,13 @@ export default function FeedView({
             })}
           </div>
         )}
+        </div>
       </header>
 
       {/* Feed / Mock Tests Body */}
       {feedTab === 'mocks' ? (
-        <div className="h-dvh overflow-y-auto px-4 pt-24 pb-24">
+        <div className="h-dvh overflow-y-auto px-4 pt-24 pb-24 md:px-8 md:pb-10">
+          <div className="mx-auto max-w-4xl">
           {loadingMocks ? (
             <div className="flex h-64 flex-col items-center justify-center gap-2 text-slate-500">
               <Loader2 className="h-5 w-5 animate-spin text-slate-900" />
@@ -771,6 +820,7 @@ export default function FeedView({
                 </span>
               </div>
 
+              <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
               {mockTests.map((mock) => (
                 <div
                   key={mock._id}
@@ -893,8 +943,10 @@ export default function FeedView({
                   </div>
                 </div>
               ))}
+              </div>
             </div>
           )}
+          </div>
         </div>
       ) : loading ? (
         <div className="flex h-dvh flex-col items-center justify-center gap-3 text-slate-500">
@@ -956,7 +1008,7 @@ export default function FeedView({
           </div>
         </div>
       ) : (
-        <div className="quiz-feed-scroll">
+        <div ref={feedScrollRef} className="quiz-feed-scroll">
           {quizzes.map((quiz) => (
             <QuizCard
               key={quiz._id}
@@ -971,7 +1023,7 @@ export default function FeedView({
 
           <div
             ref={sentinelRef}
-            className="flex items-center justify-center py-8 pb-24 text-xs text-slate-500"
+            className="flex items-center justify-center py-8 pb-24 text-xs text-slate-500 md:pb-10"
           >
             {loadingMore ? (
               <span className="inline-flex items-center gap-2 font-medium text-slate-700">
@@ -992,6 +1044,30 @@ export default function FeedView({
               <span className="font-medium">You&apos;re all caught up</span>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Desktop Prev / Next Card Controls (Mouse & Keyboard Convenience) */}
+      {feedTab !== 'mocks' && quizzes.length > 1 && (
+        <div className="fixed right-6 bottom-6 z-20 hidden flex-col gap-2 md:flex">
+          <button
+            type="button"
+            onClick={() => scrollFeedByCard(-1)}
+            title="Previous question (↑ Arrow)"
+            aria-label="Previous question"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-95"
+          >
+            <ChevronUp className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollFeedByCard(1)}
+            title="Next question (↓ Arrow)"
+            aria-label="Next question"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-slate-800 active:scale-95"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
         </div>
       )}
 

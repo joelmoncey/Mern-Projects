@@ -264,13 +264,14 @@ export default function EditMockTestModal({ mockTestId, onClose, onSaved }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-md flex-col bg-[#F8FAFC]"
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-[#F8FAFC]"
       role="dialog"
       aria-modal="true"
       aria-label="Edit Mock Test"
     >
       {/* Top Bar */}
-      <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 shadow-2xs">
+      <header className="border-b border-slate-200 bg-white px-4 py-3 shadow-2xs md:px-8">
+        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-extrabold text-slate-900">
             Edit Mock Test
@@ -287,6 +288,7 @@ export default function EditMockTestModal({ mockTestId, onClose, onSaved }) {
         >
           <X className="h-4 w-4" />
         </button>
+        </div>
       </header>
 
       {/* Body */}
@@ -300,7 +302,8 @@ export default function EditMockTestModal({ mockTestId, onClose, onSaved }) {
           onSubmit={handleSave}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24">
+          <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 md:px-8 md:pt-5 md:pb-8">
+            <div className="mx-auto max-w-4xl">
             {error && (
               <div
                 role="alert"
@@ -720,10 +723,12 @@ export default function EditMockTestModal({ mockTestId, onClose, onSaved }) {
                 );
               })}
             </div>
+            </div>
           </div>
 
           {/* Sticky Save Footer */}
-          <footer className="flex items-center gap-2 border-t border-slate-200 bg-white px-4 py-3">
+          <footer className="border-t border-slate-200 bg-white px-4 py-3 md:px-8">
+            <div className="mx-auto flex w-full max-w-4xl items-center gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -743,6 +748,7 @@ export default function EditMockTestModal({ mockTestId, onClose, onSaved }) {
               )}
               <span>{saving ? 'Saving Mock Test...' : 'Save All Changes'}</span>
             </button>
+            </div>
           </footer>
         </form>
       )}

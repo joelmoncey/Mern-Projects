@@ -615,7 +615,8 @@ export default function AdminHashtagsView({ onOpenCreatorProfile }) {
   }
 
   return (
-    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24">
+    <div className="h-dvh overflow-y-auto bg-[#F8FAFC] px-4 pt-5 pb-24 md:px-8 md:pt-7 md:pb-10">
+      <div className="mx-auto max-w-5xl">
       <div className="mb-4 flex items-center gap-2 border-b border-slate-200 pb-3">
         <Shield className="h-5 w-5 text-slate-900" />
         <div>
@@ -686,7 +687,7 @@ export default function AdminHashtagsView({ onOpenCreatorProfile }) {
             className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
           >
             <h2 className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-              Quick-Approve Creator by Telegram ID or @Username
+              Quick-Approve Creator by Telegram ID, @Username, or Email
             </h2>
             <div className="flex gap-2">
               <input
@@ -694,7 +695,7 @@ export default function AdminHashtagsView({ onOpenCreatorProfile }) {
                 required
                 value={approveIdentifier}
                 onChange={(e) => setApproveIdentifier(e.target.value)}
-                placeholder="@username or numeric Telegram ID"
+                placeholder="@username, Telegram ID, or web email"
                 className="flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-900 focus:bg-white"
               />
               <button
@@ -1628,14 +1629,14 @@ export default function AdminHashtagsView({ onOpenCreatorProfile }) {
       {/* Bulk JSON Import Modal */}
       {showJsonImportModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs sm:items-center"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Bulk JSON Import"
         >
           <form
             onSubmit={handleBulkJsonImport}
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl sm:rounded-2xl sm:border"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white px-4 pt-4 pb-6 shadow-xl sm:rounded-2xl sm:border"
           >
             <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2.5">
               <div>
@@ -1730,6 +1731,7 @@ export default function AdminHashtagsView({ onOpenCreatorProfile }) {
           }}
         />
       )}
+      </div>
     </div>
   );
 }

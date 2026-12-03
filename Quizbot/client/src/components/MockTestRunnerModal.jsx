@@ -203,13 +203,14 @@ export default function MockTestRunnerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-md flex-col bg-[#F8FAFC]"
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-[#F8FAFC]"
       role="dialog"
       aria-modal="true"
       aria-label="Timed Mock Test"
     >
       {/* Top Sticky Exam Bar */}
-      <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
+      <header className="border-b border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs md:px-8">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -266,6 +267,7 @@ export default function MockTestRunnerModal({
             </button>
           </div>
         )}
+        </div>
       </header>
 
       {shareNote && (
@@ -275,14 +277,14 @@ export default function MockTestRunnerModal({
       )}
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24">
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 md:px-8 md:pt-6 md:pb-8">
         {loading ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
             <Loader2 className="h-6 w-6 animate-spin text-slate-900" />
             <p className="text-xs font-semibold">Preparing mock test...</p>
           </div>
         ) : error ? (
-          <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-center">
+          <div className="mx-auto mt-8 max-w-lg rounded-2xl border border-rose-200 bg-rose-50 p-4 text-center">
             <AlertCircle className="mx-auto mb-2 h-5 w-5 text-rose-600" />
             <p className="text-xs font-bold text-rose-800">{error}</p>
             <button
@@ -295,7 +297,7 @@ export default function MockTestRunnerModal({
           </div>
         ) : result ? (
           /* SCORECARD + SOLUTION REVIEW VIEW */
-          <div className="flex flex-col gap-4">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -496,55 +498,56 @@ export default function MockTestRunnerModal({
             </div>
           </div>
         ) : currentQuestion ? (
-          /* ACTIVE TIMED EXAM VIEW */
-          <div className="flex flex-col gap-3">
-            {/* Compact Question Number Palette */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs">
-              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold text-slate-500">
-                <span>
-                  Answered: <strong className="text-emerald-700">{answeredCount}/{questions.length}</strong>
-                  {markedCount > 0 && (
-                    <span className="ml-2 text-amber-700">
-                      Marked: {markedCount}
-                    </span>
-                  )}
-                </span>
-                <span>Tap number to jump</span>
+          /* ACTIVE TIMED EXAM VIEW (Mobile Stack + Wide-Screen 2-Column CBT Layout) */
+          <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
+            <div className="flex flex-col gap-3">
+              {/* Mobile/Tablet Question Number Strip (Hidden on lg: where CBT sidebar is shown) */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xs lg:hidden">
+                <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold text-slate-500">
+                  <span>
+                    Answered: <strong className="text-emerald-700">{answeredCount}/{questions.length}</strong>
+                    {markedCount > 0 && (
+                      <span className="ml-2 text-amber-700">
+                        Marked: {markedCount}
+                      </span>
+                    )}
+                  </span>
+                  <span>Tap number to jump</span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {questions.map((q, idx) => {
+                    const isCurrent = idx === currentIndex;
+                    const isAnswered = answersMap[q._id] !== undefined;
+                    const isMarked = Boolean(markedMap[q._id]);
+
+                    let pillStyle =
+                      'border-slate-200 bg-white text-slate-600 hover:bg-slate-50';
+                    if (isCurrent) {
+                      pillStyle =
+                        'border-slate-900 bg-slate-900 text-white ring-2 ring-slate-900/20';
+                    } else if (isMarked) {
+                      pillStyle = 'border-amber-400 bg-amber-100 text-amber-900';
+                    } else if (isAnswered) {
+                      pillStyle =
+                        'border-emerald-500 bg-emerald-100 text-emerald-900';
+                    }
+
+                    return (
+                      <button
+                        key={q._id}
+                        type="button"
+                        onClick={() => setCurrentIndex(idx)}
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[11px] font-extrabold transition ${pillStyle}`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {questions.map((q, idx) => {
-                  const isCurrent = idx === currentIndex;
-                  const isAnswered = answersMap[q._id] !== undefined;
-                  const isMarked = Boolean(markedMap[q._id]);
 
-                  let pillStyle =
-                    'border-slate-200 bg-white text-slate-600 hover:bg-slate-50';
-                  if (isCurrent) {
-                    pillStyle =
-                      'border-slate-900 bg-slate-900 text-white ring-2 ring-slate-900/20';
-                  } else if (isMarked) {
-                    pillStyle = 'border-amber-400 bg-amber-100 text-amber-900';
-                  } else if (isAnswered) {
-                    pillStyle =
-                      'border-emerald-500 bg-emerald-100 text-emerald-900';
-                  }
-
-                  return (
-                    <button
-                      key={q._id}
-                      type="button"
-                      onClick={() => setCurrentIndex(idx)}
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[11px] font-extrabold transition ${pillStyle}`}
-                    >
-                      {idx + 1}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Active Question Card */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              {/* Active Question Card */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:p-6">
               <div className="mb-2 flex items-center justify-between">
                 <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
                   Question {currentIndex + 1} of {questions.length}
@@ -586,8 +589,8 @@ export default function MockTestRunnerModal({
                 <h3
                   className={`text-slate-900 ${
                     (currentQuestion.question || '').length > 350
-                      ? 'text-[13.5px] leading-relaxed font-semibold'
-                      : 'text-[16px] leading-snug font-bold'
+                      ? 'text-[13.5px] md:text-[15px] leading-relaxed font-semibold'
+                      : 'text-[16px] md:text-[18px] leading-snug font-bold'
                   }`}
                 >
                   <MathText text={currentQuestion.question} />
@@ -638,14 +641,88 @@ export default function MockTestRunnerModal({
                   </button>
                 );
               })}
+              </div>
             </div>
+
+            {/* Wide-Screen CBT Question Palette Sidebar (lg+) */}
+            <aside className="hidden flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:sticky lg:top-0 lg:flex">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="text-xs font-extrabold text-slate-900">
+                  Question Palette
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700">
+                  {answeredCount}/{questions.length} Answered
+                </span>
+              </div>
+
+              <div className="grid max-h-[50dvh] grid-cols-5 gap-2 overflow-y-auto pr-1">
+                {questions.map((q, idx) => {
+                  const isCurrent = idx === currentIndex;
+                  const isAnswered = answersMap[q._id] !== undefined;
+                  const isMarked = Boolean(markedMap[q._id]);
+
+                  let pillStyle =
+                    'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100';
+                  if (isCurrent) {
+                    pillStyle =
+                      'border-slate-900 bg-slate-900 text-white ring-2 ring-slate-900/20';
+                  } else if (isMarked) {
+                    pillStyle = 'border-amber-400 bg-amber-100 text-amber-900';
+                  } else if (isAnswered) {
+                    pillStyle =
+                      'border-emerald-500 bg-emerald-100 text-emerald-900';
+                  }
+
+                  return (
+                    <button
+                      key={`cbt-${q._id}`}
+                      type="button"
+                      onClick={() => setCurrentIndex(idx)}
+                      className={`flex h-9 w-full items-center justify-center rounded-xl border text-xs font-extrabold transition ${pillStyle}`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2.5 text-[10px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                  Answered ({answeredCount})
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />
+                  Review ({markedCount})
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-900" />
+                  Current
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-slate-50" />
+                  Unanswered ({questions.length - answeredCount})
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setConfirmSubmit(true)}
+                disabled={submitting}
+                className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Submit Mock Test</span>
+              </button>
+            </aside>
           </div>
         ) : null}
       </div>
 
       {/* Bottom Prev / Next Bar during active test */}
       {!loading && !result && questions.length > 0 && (
-        <footer className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3">
+        <footer className="border-t border-slate-200 bg-white px-4 py-3 md:px-8">
+          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
           <button
             type="button"
             disabled={currentIndex === 0}
@@ -677,6 +754,7 @@ export default function MockTestRunnerModal({
               <span>Finish &amp; Submit Test</span>
             </button>
           )}
+          </div>
         </footer>
       )}
 

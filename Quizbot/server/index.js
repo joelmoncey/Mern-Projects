@@ -2,7 +2,10 @@ import 'dotenv/config';
 import app from './app.js';
 import { connectDB } from './config/db.js';
 import { connectRedis, disconnectRedis } from './config/redis.js';
-import { ensureTelegramBotWebhook } from './controllers/paymentController.js';
+import {
+  ensureTelegramBotWebhook,
+  stopTelegramBotPoller,
+} from './controllers/paymentController.js';
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -22,6 +25,7 @@ async function startServer() {
   });
 
   const shutdown = async () => {
+    stopTelegramBotPoller();
     await disconnectRedis();
     server.close(() => process.exit(0));
   };

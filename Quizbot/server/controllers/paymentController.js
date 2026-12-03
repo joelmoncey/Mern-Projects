@@ -1,8 +1,16 @@
 import crypto from 'node:crypto';
 import Contribution from '../models/Contribution.js';
 import User from '../models/User.js';
-import { invalidateLeaderboardCache } from '../utils/cache.js';
+import {
+  getCache,
+  setCache,
+  invalidateLeaderboardCache,
+} from '../utils/cache.js';
 import { approveTelegramWebSessionFromBot } from './authController.js';
+
+const BOT_WEBAPP_URL_CACHE_KEY = 'telegram:menu_webapp_url';
+let pollerRunning = false;
+let stopPollerRequested = false;
 
 export const STAR_TO_INR_RATE = Number(process.env.STAR_TO_INR) || 2;
 
@@ -70,6 +78,42 @@ export function resolvePublicWebAppUrl(envObj = process.env) {
 }
 
 /**
+ * Resolves the production HTTPS Web App URL automatically:
+ * 1. Explicit WEB_APP_URL / PUBLIC_WEB_URL env var if set
+ * 2. Live Mini App URL configured on the bot in @BotFather (`getChatMenuButton`)
+ * 3. Non-wildcard HTTPS URL from CLIENT_URL / CORS_ORIGIN
+ */
+export async function resolvePublicWebAppUrlAsync() {
+  const explicit = [process.env.WEB_APP_URL, process.env.PUBLIC_WEB_URL]
+    .filter(Boolean)
+    .map((u) => String(u).trim().replace(/\/+$/, ''))
+    .find((u) => /^https:\/\//i.test(u) && !u.includes('*'));
+  if (explicit) return explicit;
+
+  const cachedMenuUrl = await getCache(BOT_WEBAPP_URL_CACHE_KEY);
+  if (cachedMenuUrl && typeof cachedMenuUrl === 'string') {
+    return cachedMenuUrl;
+  }
+
+  if (getBotToken()) {
+    try {
+      const menuBtn = await callTelegramBotApi('getChatMenuButton', {});
+      const rawMenuUrl = String(menuBtn?.web_app?.url || '')
+        .trim()
+        .replace(/\/+$/, '');
+      if (/^https:\/\//i.test(rawMenuUrl)) {
+        await setCache(BOT_WEBAPP_URL_CACHE_KEY, rawMenuUrl, 3600);
+        return rawMenuUrl;
+      }
+    } catch {
+      // Fall back to env vars below
+    }
+  }
+
+  return resolvePublicWebAppUrl(process.env);
+}
+
+/**
  * Builds the Telegram `/start` welcome message and inline keyboard with:
  * 1. "📱 Open in Telegram" (`web_app` Mini App launcher)
  * 2. "🌐 Open in Web" (external wide-screen browser URL)
@@ -132,15 +176,193 @@ export function buildBotStartWelcomePayload({
 }
 
 /**
- * Best-effort startup check: ensures an existing Telegram webhook subscribes to
- * both `message` (for `/start` welcome buttons, `weblogin_*`, & `successful_payment`)
- * and `pre_checkout_query` (for Telegram Stars).
+ * Shared processor for Telegram Bot updates — works identically whether updates
+ * arrive via HTTP Webhook (`POST /api/telegram/webhook`) or Long-Polling (`getUpdates`).
+ */
+export async function processTelegramUpdate(update = {}, { fromPoller = false } = {}) {
+  // 1. Pre-checkout validation (MUST respond within 10 seconds)
+  if (update.pre_checkout_query) {
+    const query = update.pre_checkout_query;
+    const payloadId = String(query.invoice_payload || '').trim();
+    const currency = String(query.currency || '').toUpperCase();
+
+    let ok = currency === 'XTR' && payloadId.startsWith('chai_');
+    let errorMessage = '';
+
+    if (ok) {
+      const contrib = await Contribution.findOne({ payloadId }).lean();
+      if (!contrib) {
+        ok = false;
+        errorMessage = 'Invoice expired or not found. Please try again.';
+      } else if (contrib.status === 'paid') {
+        ok = false;
+        errorMessage = 'This Chai invoice was already paid.';
+      }
+    } else {
+      errorMessage = 'Unsupported currency or invalid invoice payload.';
+    }
+
+    await callTelegramBotApi('answerPreCheckoutQuery', {
+      pre_checkout_query_id: query.id,
+      ok,
+      ...(ok ? {} : { error_message: errorMessage }),
+    }).catch((err) => {
+      console.error('[telegram-bot] answerPreCheckoutQuery error:', err.message);
+    });
+    return;
+  }
+
+  // 2. Final confirmed Stars payment
+  const payment = update.message?.successful_payment;
+  if (payment && String(payment.currency || '').toUpperCase() === 'XTR') {
+    const payloadId = String(payment.invoice_payload || '').trim();
+    const senderTelegramId = update.message?.from?.id
+      ? String(update.message.from.id)
+      : '';
+
+    await recordSuccessfulStarsPayment({
+      payloadId,
+      totalAmount: Number(payment.total_amount),
+      telegramPaymentChargeId: String(payment.telegram_payment_charge_id || ''),
+      senderTelegramId,
+    });
+    return;
+  }
+
+  const messageText = String(update.message?.text || '').trim();
+  if (!messageText) return;
+
+  // 3. 1-Tap Web Login via `/start weblogin_<sessionToken>`
+  const webLoginMatch = messageText.match(/^\/start\s+weblogin_([a-f0-9]{32})$/i);
+  if (webLoginMatch && update.message?.from?.id) {
+    const sessionToken = webLoginMatch[1];
+    const chatId = update.message.chat?.id || update.message.from.id;
+    const result = await approveTelegramWebSessionFromBot({
+      sessionToken,
+      from: update.message.from,
+    });
+
+    if (chatId && getBotToken()) {
+      const baseWebUrl = await resolvePublicWebAppUrlAsync();
+      const replyText = result.approved
+        ? `✅ Signed in to Quiz-Gram Web!\n\nWelcome, ${result.firstName || 'Aspirant'}! Return to your browser window — your account, streaks, and mock tests are synced.`
+        : '⚠️ This web login link has expired or was already used. Please click "Continue with Telegram" again in your browser.';
+
+      await callTelegramBotApi('sendMessage', {
+        chat_id: chatId,
+        text: replyText,
+        ...(result.approved && /^https:\/\//i.test(baseWebUrl)
+          ? {
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: '🌐 Open Quiz-Gram Web', url: baseWebUrl }],
+                ],
+              },
+            }
+          : {}),
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  // 4. Bot `/start` Welcome Message with "Open in Telegram" & "Open in Web" buttons
+  const startMatch = messageText.match(/^\/start(?:@\w+)?(?:\s+(.*))?$/i);
+  if (startMatch && update.message?.from) {
+    // Avoid replying to very old queued /start messages (> 15 mins old) when poller first boots
+    const msgUnix = Number(update.message.date) || 0;
+    if (fromPoller && msgUnix > 0 && Math.floor(Date.now() / 1000) - msgUnix > 900) {
+      return;
+    }
+
+    const chatId = update.message.chat?.id || update.message.from.id;
+    const startParam = (startMatch[1] || '').trim();
+    const firstName =
+      update.message.from.first_name ||
+      update.message.from.username ||
+      'Aspirant';
+
+    if (chatId && getBotToken()) {
+      const baseWebUrl = await resolvePublicWebAppUrlAsync();
+      const welcomePayload = buildBotStartWelcomePayload({
+        chatId,
+        firstName,
+        startParam,
+        baseWebUrl,
+      });
+      await callTelegramBotApi('sendMessage', welcomePayload).catch((err) => {
+        console.error('[telegram-bot] /start welcome error:', err.message);
+      });
+    }
+  }
+}
+
+async function startTelegramBotPoller() {
+  if (pollerRunning) return;
+  pollerRunning = true;
+  stopPollerRequested = false;
+  let nextOffset = 0;
+
+  console.log(
+    '[telegram-bot] No webhook URL configured — started automatic getUpdates long-polling for /start, web login & Stars.'
+  );
+
+  while (!stopPollerRequested) {
+    try {
+      const updates = await callTelegramBotApi('getUpdates', {
+        offset: nextOffset,
+        timeout: 20,
+        allowed_updates: ['message', 'pre_checkout_query'],
+      });
+
+      if (Array.isArray(updates) && updates.length > 0) {
+        for (const upd of updates) {
+          nextOffset = Math.max(nextOffset, Number(upd.update_id) + 1);
+          await processTelegramUpdate(upd, { fromPoller: true }).catch((err) => {
+            console.error('[telegram-bot] update processing error:', err.message);
+          });
+        }
+      }
+    } catch (err) {
+      if (stopPollerRequested) break;
+      const msg = String(err?.message || '');
+      if (/can't use getUpdates method while webhook is active/i.test(msg)) {
+        console.log('[telegram-bot] Active webhook detected; stopping poller.');
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+
+  pollerRunning = false;
+}
+
+export function stopTelegramBotPoller() {
+  stopPollerRequested = true;
+}
+
+/**
+ * Startup initializer:
+ * - Registers the `/start` command in Telegram's command menu.
+ * - Uses Webhook mode when `TELEGRAM_WEBHOOK_URL` / `PUBLIC_API_URL` or an existing
+ *   Telegram webhook is configured.
+ * - Automatically falls back to `getUpdates` long-polling on production servers
+ *   when no webhook URL is set, so `/start` works immediately with zero manual setup!
  */
 export async function ensureTelegramBotWebhook() {
   const botToken = getBotToken();
   if (!botToken) return;
 
   try {
+    // Register /start command hint in Telegram chat input menu (best effort)
+    callTelegramBotApi('setMyCommands', {
+      commands: [
+        {
+          command: 'start',
+          description: 'Launch Quiz-Gram in Telegram or Web Browser',
+        },
+      ],
+    }).catch(() => {});
+
     const info = await callTelegramBotApi('getWebhookInfo', {});
     const configuredWebhookUrl = (
       process.env.TELEGRAM_WEBHOOK_URL ||
@@ -151,18 +373,18 @@ export async function ensureTelegramBotWebhook() {
 
     const activeUrl = configuredWebhookUrl || String(info?.url || '').trim();
     if (!activeUrl) {
-      console.warn(
-        '[telegram-webhook] Bot has no webhook URL registered yet. Set TELEGRAM_WEBHOOK_URL or call setWebhook to enable /start welcome buttons.'
-      );
+      const shouldPoll =
+        process.env.NODE_ENV !== 'test' &&
+        String(process.env.TELEGRAM_POLLING || 'true').toLowerCase() !== 'false';
+      if (shouldPoll) {
+        startTelegramBotPoller();
+      }
       return;
     }
 
     const currentAllowed = Array.isArray(info?.allowed_updates)
       ? info.allowed_updates
       : [];
-    // Note: In Telegram Bot API, an empty allowed_updates array means "all default updates"
-    // (which ALREADY includes both `message` and `pre_checkout_query`). We only need to
-    // update if URL changed OR if a non-empty allowlist omitted `message` or `pre_checkout_query`.
     const needsUrlUpdate = activeUrl !== info?.url;
     const missingRequiredUpdate =
       currentAllowed.length > 0 &&
@@ -177,11 +399,11 @@ export async function ensureTelegramBotWebhook() {
         ...(secret ? { secret_token: secret } : {}),
       });
       console.log(
-        `[telegram-webhook] Synced webhook (${activeUrl}) for /start welcome, web login & Stars`
+        `[telegram-bot] Synced webhook (${activeUrl}) for /start welcome, web login & Stars`
       );
     }
   } catch (err) {
-    console.warn('[telegram-webhook] Webhook check skipped:', err.message);
+    console.warn('[telegram-bot] Bot sync warning:', err.message);
   }
 }
 
@@ -498,104 +720,7 @@ export async function handleTelegramWebhook(req, res) {
       }
     }
 
-    const update = req.body || {};
-
-    // 1. Pre-checkout validation (MUST respond within 10 seconds)
-    if (update.pre_checkout_query) {
-      const query = update.pre_checkout_query;
-      const payloadId = String(query.invoice_payload || '').trim();
-      const currency = String(query.currency || '').toUpperCase();
-
-      let ok = currency === 'XTR' && payloadId.startsWith('chai_');
-      let errorMessage = '';
-
-      if (ok) {
-        const contrib = await Contribution.findOne({ payloadId }).lean();
-        if (!contrib) {
-          ok = false;
-          errorMessage = 'Invoice expired or not found. Please try again.';
-        } else if (contrib.status === 'paid') {
-          ok = false;
-          errorMessage = 'This Chai invoice was already paid.';
-        }
-      } else {
-        errorMessage = 'Unsupported currency or invalid invoice payload.';
-      }
-
-      await callTelegramBotApi('answerPreCheckoutQuery', {
-        pre_checkout_query_id: query.id,
-        ok,
-        ...(ok ? {} : { error_message: errorMessage }),
-      }).catch((err) => {
-        console.error('[telegram-webhook] answerPreCheckoutQuery error:', err.message);
-      });
-
-      return res.status(200).json({ ok: true });
-    }
-
-    // 2. Final confirmed payment
-    const payment = update.message?.successful_payment;
-    if (payment && String(payment.currency || '').toUpperCase() === 'XTR') {
-      const payloadId = String(payment.invoice_payload || '').trim();
-      const senderTelegramId = update.message?.from?.id
-        ? String(update.message.from.id)
-        : '';
-
-      await recordSuccessfulStarsPayment({
-        payloadId,
-        totalAmount: Number(payment.total_amount),
-        telegramPaymentChargeId: String(payment.telegram_payment_charge_id || ''),
-        senderTelegramId,
-      });
-      return res.status(200).json({ ok: true });
-    }
-
-    // 3. 1-Tap Web Login via `/start weblogin_<sessionToken>`
-    const messageText = String(update.message?.text || '').trim();
-    const webLoginMatch = messageText.match(/^\/start\s+weblogin_([a-f0-9]{32})$/i);
-    if (webLoginMatch && update.message?.from?.id) {
-      const sessionToken = webLoginMatch[1];
-      const chatId = update.message.chat?.id || update.message.from.id;
-      const result = await approveTelegramWebSessionFromBot({
-        sessionToken,
-        from: update.message.from,
-      });
-
-      if (chatId && getBotToken()) {
-        const replyText = result.approved
-          ? `✅ Signed in to Quiz-Gram Web!\n\nWelcome, ${result.firstName || 'Aspirant'}! Return to your browser window — your account, streaks, and mock tests are synced.`
-          : '⚠️ This web login link has expired or was already used. Please click "Continue with Telegram" again in your browser.';
-        await callTelegramBotApi('sendMessage', {
-          chat_id: chatId,
-          text: replyText,
-        }).catch(() => {});
-      }
-      return res.status(200).json({ ok: true });
-    }
-
-    // 4. Bot `/start` Welcome Message with "Open in Telegram" & "Open in Web" buttons
-    const startMatch = messageText.match(/^\/start(?:@\w+)?(?:\s+(.*))?$/i);
-    if (startMatch && update.message?.from) {
-      const chatId = update.message.chat?.id || update.message.from.id;
-      const startParam = (startMatch[1] || '').trim();
-      const firstName =
-        update.message.from.first_name ||
-        update.message.from.username ||
-        'Aspirant';
-
-      if (chatId && getBotToken()) {
-        const welcomePayload = buildBotStartWelcomePayload({
-          chatId,
-          firstName,
-          startParam,
-        });
-        await callTelegramBotApi('sendMessage', welcomePayload).catch((err) => {
-          console.error('[telegram-webhook] start welcome error:', err.message);
-        });
-      }
-      return res.status(200).json({ ok: true });
-    }
-
+    await processTelegramUpdate(req.body || {}, { fromPoller: false });
     return res.status(200).json({ ok: true });
   } catch (error) {
     console.error('[telegram-webhook] error:', error.message);
